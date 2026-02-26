@@ -73,22 +73,17 @@ class TweetDB:
         except Exception:
             created_at = datetime.now(timezone.utc)
         
-        collected_at = datetime.now(timezone.utc)
-        
         # Extract fields
         tweet_id = tweet_data.get("id")
         account_id = tweet_data.get("account_id")
         text = tweet_data.get("text", "")
-        is_retweet = tweet_data.get("is_retweet", False)
         
         user = tweet_data.get("user", {})
         author_name = user.get("name", "")
         author_screen_name = user.get("screen_name", "")
-        author_user_id = user.get("id")
         
         # Computed fields
         text_len = len(text)
-        is_reply = False  # Can't determine from HTML
         has_hashtags = "#" in text
         has_urls = "http" in text or "t.co" in text
         has_mentions = "@" in text
@@ -99,23 +94,17 @@ class TweetDB:
                 cur.execute(
                     """
                     INSERT INTO tweets (
-                        tweet_id, account_id, author_user_id, author_screen_name, author_name,
-                        created_at, lang, text, source_app, retweet_count, favorite_count,
-                        is_quote_status, in_reply_to_status_id, in_reply_to_user_id, entities,
-                        collected_at, is_reply, has_hashtags, has_urls, has_mentions, text_len
+                        tweet_id, account_id, author_screen_name, author_name,
+                        created_at, text, has_hashtags, has_urls, has_mentions, text_len
                     ) VALUES (
-                        %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s,
                         %s, %s, %s, %s,
                         %s, %s, %s, %s, %s, %s
                     )
                     ON CONFLICT (tweet_id) DO NOTHING
                     """,
                     (
-                        tweet_id, account_id, author_user_id, author_screen_name, author_name,
-                        created_at, None, text, None, 0, 0,
-                        False, None, None, None,
-                        collected_at, is_reply, has_hashtags, has_urls, has_mentions, text_len
+                        tweet_id, account_id, author_screen_name, author_name,
+                        created_at, text, has_hashtags, has_urls, has_mentions, text_len
                     )
                 )
             self.conn.commit()
@@ -166,3 +155,21 @@ class TweetDB:
             if result and result[0]:
                 return (result[0], result[1])
             return ("N/A", "N/A")
+
+    
+    def delete_tweets_for_account(self, account_id: int) -> int:
+        """Delete all tweets for a specific account.
+        
+        Args:
+            account_id: The account ID to delete tweets for
+        
+        Returns:
+            Number of tweets deleted
+        """
+        self.connect()
+        with self.conn.cursor() as cur:
+            cur.execute("DELETE FROM tweets WHERE account_id = %s", (account_id,))
+            deleted_count = cur.rowcount
+        self.conn.commit()
+        print(f"[OK] Deleted {deleted_count} tweets for account {account_id}")
+        return deleted_count

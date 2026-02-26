@@ -14,7 +14,7 @@ from db import TweetDB
 
 class PolititweetScraper:
     BASE_URL = "https://polititweet.org/tweets"
-    DEFAULT_ACCOUNT_ID = 30354991
+    DEFAULT_ACCOUNT_ID = 939091
     CHECKPOINT_FILE = "checkpoint.json"
     
     def __init__(self, account_id: int = DEFAULT_ACCOUNT_ID, db: TweetDB | None = None):
@@ -53,8 +53,16 @@ class PolititweetScraper:
             print(f"[FAIL] Fetch failed: {exc}", file=sys.stderr)
             return None
     
-    def extract_tweets_from_html(self, html: str) -> list[dict[str, Any]]:
-        """Extract tweet data from the HTML page."""
+    def extract_tweets_from_html(self, html: str, limit: int | None = None) -> list[dict[str, Any]]:
+        """Extract tweet data from the HTML page.
+        
+        Args:
+            html: HTML content to parse
+            limit: Maximum number of tweets to extract (None for all)
+        
+        Returns:
+            List of tweet dictionaries
+        """
         soup = BeautifulSoup(html, "html.parser")
         tweets = []
         
@@ -101,8 +109,8 @@ class PolititweetScraper:
                     if "— PolitiTweet.org" in tweet_text:
                         tweet_text = tweet_text.split("— PolitiTweet.org")[0].strip()
                 
-                # Posted date (tag with is-white)
-                date_tag = card.find("span", class_="tag is-white")
+                # Posted date (tag with is-white - matches elements with both classes)
+                date_tag = card.find("span", class_=["tag", "is-white"])
                 posted_at = date_tag.get_text(strip=True) if date_tag else ""
                 
                 # Check for retweet tag
@@ -126,24 +134,51 @@ class PolititweetScraper:
                     "is_retweet": is_retweet,
                 }
                 tweets.append(tweet_data)
+                
+                # Check if we've reached the limit
+                if limit and len(tweets) >= limit:
+                    break
         
         return tweets
     
-    def run_test(self, max_pages: int = 1) -> bool:
-        """Run a test fetch and parse."""
+    def run_test(self, max_pages: int = 1, start_page: int = 1, tweet_limit: int | None = None) -> bool:
+        """Run a test fetch and parse.
+        
+        Args:
+            max_pages: Maximum number of pages to fetch
+            start_page: Starting page number
+            tweet_limit: Maximum total number of tweets to extract (None for all)
+        
+        Returns:
+            True if successful, False otherwise
+        """
         print(f"\n=== PolitiTweet Scraper Test ===")
         print(f"Account ID: {self.account_id}")
-        print(f"Max pages: {max_pages}\n")
+        print(f"Pages: {start_page} to {start_page + max_pages - 1}")
+        if tweet_limit:
+            print(f"Tweet limit: {tweet_limit}")
+        print()
         
         if not self.verify_connection():
             return False
         
-        for page_num in range(1, max_pages + 1):
+        total_tweets_collected = 0
+        
+        for page_num in range(start_page, start_page + max_pages):
             html = self.fetch_page(page_num)
             if not html:
                 return False
             
-            tweets = self.extract_tweets_from_html(html)
+            # Calculate remaining tweets to extract if limit is set
+            remaining_limit = None
+            if tweet_limit:
+                remaining_limit = tweet_limit - total_tweets_collected
+                if remaining_limit <= 0:
+                    print(f"  Reached tweet limit of {tweet_limit}")
+                    break
+            
+            tweets = self.extract_tweets_from_html(html, limit=remaining_limit)
+            total_tweets_collected += len(tweets)
             print(f"  Found {len(tweets)} tweets on page {page_num}")
             
             # Store tweets in DB if available
@@ -160,8 +195,13 @@ class PolititweetScraper:
                     print(f"    {i}. ID={tweet_id} | {text}... | {created}")
                 print()
             
+            # Check if we've hit the tweet limit
+            if tweet_limit and total_tweets_collected >= tweet_limit:
+                print(f"  Collected {total_tweets_collected} tweets (limit reached)")
+                break
+            
             # Rate limiting: sleep between pages
-            if page_num < max_pages:
+            if page_num < start_page + max_pages - 1:
                 sleep_time = random.uniform(0.5, 1.5)
                 time.sleep(sleep_time)
         
@@ -185,6 +225,15 @@ class PolititweetScraper:
 
 
 def main() -> int:
+    # Parse command-line arguments
+    account_id = PolititweetScraper.DEFAULT_ACCOUNT_ID
+    if len(sys.argv) > 1:
+        try:
+            account_id = int(sys.argv[1])
+        except ValueError:
+            print(f"[FAIL] Invalid account_id: {sys.argv[1]}", file=sys.stderr)
+            return 1
+    
     db = TweetDB()
     try:
         db.create_tables()
@@ -192,9 +241,10 @@ def main() -> int:
         print(f"[FAIL] Could not create tables: {exc}", file=sys.stderr)
         return 1
     
-    scraper = PolititweetScraper(db=db)
+    scraper = PolititweetScraper(account_id=account_id, db=db)
     try:
-        success = scraper.run_test(max_pages=10)
+        # Fetch ALL tweets (no limit)
+        success = scraper.run_test(max_pages=300, start_page=1, tweet_limit=None)
         
         # Print summary
         if db:

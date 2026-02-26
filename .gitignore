@@ -5,3 +5,4 @@ ENV/
 env/
 .env
 .env/
+._pycache/
