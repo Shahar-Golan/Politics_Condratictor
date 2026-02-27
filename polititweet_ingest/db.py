@@ -59,18 +59,23 @@ class TweetDB:
         
         # Parse created_at string (e.g., "Posted April 3, 2023") to timestamptz
         created_at_str = tweet_data.get("created_at", "")
+        
         try:
             # Try to parse "Posted April 3, 2023" format
             if created_at_str.startswith("Posted "):
                 date_part = created_at_str.replace("Posted ", "")
-                # Assume current year if not specified
-                if date_part.endswith(str(datetime.now(timezone.utc).year)):
+                
+                # Check if year is already in the date string
+                if "," in date_part and len(date_part.split(",")[-1].strip()) == 4:
+                    # Year is present in format "April 3, 2023"
                     created_at = datetime.strptime(date_part, "%B %d, %Y").replace(tzinfo=timezone.utc)
                 else:
-                    created_at = datetime.strptime(date_part + f" {datetime.now(timezone.utc).year}", "%B %d, %Y").replace(tzinfo=timezone.utc)
+                    # No year, assume current year
+                    created_at = datetime.strptime(date_part + f", {datetime.now(timezone.utc).year}", "%B %d, %Y").replace(tzinfo=timezone.utc)
             else:
                 created_at = datetime.now(timezone.utc)
-        except Exception:
+        except Exception as e:
+            print(f"[WARN] Failed to parse date '{created_at_str}': {e}")
             created_at = datetime.now(timezone.utc)
         
         # Extract fields

@@ -6,7 +6,7 @@ from datetime import datetime
 
 # List of account IDs to fetch
 ACCOUNT_IDS = [
-    939091,        # Joe Biden
+    939091,        # Joe Biden -> already done
     813286,        # Unknown
     1339835893,    # Hillary Clinton (Twitter user_id, not PolitiTweet account_id)
     44196397,      # Unknown
